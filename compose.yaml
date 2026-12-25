@@ -1,0 +1,25 @@
+# The demo on a real PostgreSQL server: docker compose up --build, then http://localhost:8080
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rondo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-only}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U rondo
+      interval: 2s
+      retries: 20
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgres://rondo:${DB_PASSWORD:-local-only}@db:5432/rondo
+      DEMO: "1"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  data:

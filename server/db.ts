@@ -13,12 +13,13 @@ export interface Db extends Queryable {
 }
 
 /** PostgreSQL when a URL is given. Without one, PGlite: PostgreSQL compiled to WebAssembly, in this process. */
-export function connect(url?: string, dataDir?: string): Db {
-  return url ? connectServer(url) : connectEmbedded(dataDir);
+export function connect(url?: string, onPool?: (pool: pg.Pool) => void): Db {
+  return url ? connectServer(url, onPool) : connectEmbedded();
 }
 
-function connectServer(url: string): Db {
+function connectServer(url: string, onPool?: (pool: pg.Pool) => void): Db {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  onPool?.(pool);
   pool.on("error", (err) => console.error("idle database connection failed:", err.message));
   return {
     query: async (sql, params) => (await pool.query(sql, params)).rows,
@@ -41,8 +42,8 @@ function connectServer(url: string): Db {
   };
 }
 
-function connectEmbedded(dataDir?: string): Db {
-  const lite = new PGlite(dataDir);
+function connectEmbedded(): Db {
+  const lite = new PGlite();
   return {
     query: async <T>(sql: string, params?: unknown[]) => (await lite.query<T>(sql, params)).rows,
     tx: (fn) =>

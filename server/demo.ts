@@ -1,6 +1,6 @@
 import type { User } from "../shared/types.ts";
-import { hashPassword } from "./auth.ts";
-import type { Db } from "./db.ts";
+import { hashPassword, SESSION_DAYS } from "./auth.ts";
+import type { Db, Queryable } from "./db.ts";
 import * as service from "./service.ts";
 
 // Invented people. The neighbourhoods of Tétouan are real, the pins are approximate.
@@ -69,19 +69,35 @@ export async function seedDemo(db: Db): Promise<void> {
   await run(youssef, parcels.slice(4, 10), ["ok", "ok"]);
 }
 
-/** Empties the demo and fills it again. Refuses if the database holds anyone who is not a demo user. */
-export async function resetDemo(db: Db): Promise<void> {
+/** Called at each sign-in. Starts the demo over if it is stale, so a new visitor does not find the last one's mess. */
+export async function refreshDemo(db: Db): Promise<void> {
+  if (!(await needsReset(db))) return;
   await db.tx(async (q) => {
-    const real = await q.query("select 1 from users where email not like '%@rondo.test' limit 1");
-    if (real.length) throw new Error("This database has real users, so it will not be reset");
+    // Of two visitors arriving together, the second waits here, then finds a fresh demo.
+    await q.query("lock table users in access exclusive mode");
+    if (!(await needsReset(q))) return;
     await q.query("truncate users, sessions, parcels, rounds, stops, parcel_events restart identity");
+    await seedDemo({ query: (sql, params) => q.query(sql, params), tx: (fn) => fn(q), close: async () => {} });
   });
-  await seedDemo(db);
+}
+
+/** Never true for a database that holds anyone who is not a demo user. */
+async function needsReset(q: Queryable): Promise<boolean> {
+  const [row] = await q.query<{ real: boolean; age: number | null; idle: number | null }>(
+    `select exists (select 1 from users where email not like '%@rondo.test') as real,
+            extract(epoch from now() - (select min(created_at) from users))::float8 * 1000 as age,
+            extract(epoch from now() - greatest(
+              (select max(expires_at) from sessions) - make_interval(days => $1),
+              (select max(at) from parcel_events)))::float8 * 1000 as idle`,
+    [SESSION_DAYS],
+  );
+  const { real, age, idle } = row!;
+  return !real && (age === null || demoIsStale(age, idle ?? age));
 }
 
 const HOUR = 3_600_000;
 
-/** A public demo starts over once visitors have left it alone for a while, and once a day whatever happens. */
+/** Stale: over an hour old with nobody signing in or changing anything for 20 minutes, or over a day old. */
 export function demoIsStale(ageMs: number, idleMs: number): boolean {
   return ageMs > 24 * HOUR || (ageMs > HOUR && idleMs > HOUR / 3);
 }

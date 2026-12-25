@@ -3,11 +3,13 @@
 Delivery rounds for small shops that sell cash on delivery. A dispatcher picks parcels and gets a short route,
 a driver runs it from a phone, the customer follows a private link, and the cash is counted at the end of the day.
 
+**[Try the live demo](https://rondo-haytame.vercel.app)**: one click signs you in as the dispatcher or as a driver.
+
 ![Planning a round: seven parcels ticked, with the route drawn on the map](docs/plan.jpg)
 
 **Backend:** TypeScript on Node 22, Fastify, PostgreSQL, plain SQL.
 **Frontend:** React, TypeScript, Vite, Leaflet with OpenStreetMap.
-**Tests:** 36, run on every push against both an embedded database and a PostgreSQL server.
+**Tests:** 37, run on every push against both an embedded database and a PostgreSQL server.
 
 The people, parcels and amounts in the demo are invented.
 
@@ -51,12 +53,15 @@ docker compose up --build    # http://localhost:8080
 | `DEMO` | on, off in production | Fills an empty database and shows the demo sign-in buttons |
 | `PORT`, `HOST` | `8095`, `127.0.0.1` | |
 | `DEPOT_LAT`, `DEPOT_LNG` | Tétouan | Where every round starts and ends |
-| `DEMO_RESET` | off | Set to `1` to start the demo over when visitors leave, and once a day |
+| `DEMO_RESET` | off | Set to `1` to start the demo over at a sign-in, once the last visitors have left or it is a day old |
 | `TRUST_PROXY` | off | Set to `1` behind a reverse proxy, so the app sees the real host and client address |
 
 ### Hosting the demo
 
-`docker build .` makes a single container with the app and its own small PostgreSQL, sized for free hosts: CI runs it with 256 MB of
+The live demo runs on Vercel, with PostgreSQL on Neon. The web app is static, and `api/index.ts` runs the same Fastify app as one
+function. `vercel.json` holds the settings; the only variable to set is `DATABASE_URL`. The migrations run during the build.
+
+It also fits in one container. `docker build .` makes a single container with the app and its own small PostgreSQL, sized for free hosts: CI runs it with 256 MB of
 memory and a quarter of a CPU. Its data starts over with the container.
 
 ### Real use
@@ -94,6 +99,7 @@ session on the server. A driver who asks for someone else's round gets the same 
 ## Layout
 
 ```
+api/          the API as a Vercel function
 server/       API: app.ts (routes), service.ts (rules), route.ts (planner), auth.ts, db.ts
   migrations/ SQL, applied once at start
 shared/       types and money, used by both sides

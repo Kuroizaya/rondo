@@ -20,6 +20,7 @@
     "@electric-sql/pglite": "^0.6.4",
     "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
+    "@vercel/functions": "^4.0.8",
     "fastify": "^5.12.10",
     "pg": "^8.23.1"
   },

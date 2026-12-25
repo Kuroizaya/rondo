@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
-import serveStatic from "@fastify/static";
+import type {} from "@fastify/static"; // reply.sendFile
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Config, NewParcel, Point, Role, StopInput, User } from "../shared/types.ts";
 import { FAILURE_REASONS } from "../shared/types.ts";
@@ -16,8 +14,10 @@ export interface Options {
   secureCookies?: boolean;
   trustProxy?: boolean;
   logger?: boolean;
-  /** Called for each API request, health checks aside. */
-  onActivity?: () => void;
+  /** Folder of the built web app. Leave it out when something else serves the pages. */
+  webDir?: string;
+  /** Runs before each sign-in. */
+  beforeSignIn?: () => Promise<void>;
 }
 
 const COOKIE = "rondo_session";
@@ -35,7 +35,7 @@ const object = (properties: Record<string, unknown>, required = Object.keys(prop
 });
 const parcelIds = { type: "array", items: id, minItems: 1, maxItems: 60, uniqueItems: true };
 
-const CSP = [
+export const CSP = [
   "default-src 'self'",
   "img-src 'self' data: https://tile.openstreetmap.org",
   "style-src 'self' 'unsafe-inline'", // Leaflet positions its layers with inline styles
@@ -45,7 +45,7 @@ const CSP = [
 ].join("; ");
 
 export async function buildApp(db: Db, options: Options): Promise<FastifyInstance> {
-  const { depot, demo = false, secureCookies = false } = options;
+  const { depot, demo = false, secureCookies = false, webDir } = options;
   const app = Fastify({
     logger: options.logger ?? false,
     trustProxy: options.trustProxy ?? false,
@@ -72,10 +72,7 @@ export async function buildApp(db: Db, options: Options): Promise<FastifyInstanc
       // Tracking links are secrets, so other sites only ever learn the origin.
       "Referrer-Policy": "strict-origin-when-cross-origin",
     });
-    if (req.url.startsWith("/api/")) {
-      reply.header("Cache-Control", "no-store");
-      if (req.url !== "/api/health") options.onActivity?.();
-    }
+    if (req.url.startsWith("/api/")) reply.header("Cache-Control", "no-store");
     // With the SameSite cookie, this stops other sites from acting for a signed-in user.
     const { origin } = req.headers;
     if (req.method !== "GET" && req.method !== "HEAD" && origin && URL.parse(origin)?.host !== req.host)
@@ -109,6 +106,7 @@ export async function buildApp(db: Db, options: Options): Promise<FastifyInstanc
     async (req, reply) => {
       const key = `${req.ip} ${req.body.email.trim().toLowerCase()}`;
       if (limiter.blocked(key)) throw new HttpError(429, "Too many attempts. Wait five minutes and try again.");
+      await options.beforeSignIn?.();
       const session = await auth.login(db, req.body.email, req.body.password);
       if (!session) {
         limiter.fail(key);
@@ -248,10 +246,9 @@ export async function buildApp(db: Db, options: Options): Promise<FastifyInstanc
   );
 
   // ---- the built web app
-  const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-  if (existsSync(dist)) await app.register(serveStatic, { root: dist });
+  if (webDir) await app.register(import("@fastify/static"), { root: webDir });
   app.setNotFoundHandler((req, reply) => {
-    if (req.method === "GET" && !req.url.startsWith("/api/") && existsSync(dist)) return reply.sendFile("index.html");
+    if (req.method === "GET" && !req.url.startsWith("/api/") && webDir) return reply.sendFile("index.html");
     return reply.code(404).send({ error: "Not found" });
   });
   return app;

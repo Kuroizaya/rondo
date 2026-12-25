@@ -1,7 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { buildApp } from "../server/app.ts";
+import { buildApp, CSP } from "../server/app.ts";
 import type { Db } from "../server/db.ts";
-import { DEMO_PASSWORD, demoIsStale, DEPOT, resetDemo, seedDemo } from "../server/demo.ts";
+import { DEMO_PASSWORD, demoIsStale, DEPOT, refreshDemo, seedDemo } from "../server/demo.ts";
 import { freshDb } from "./helpers.ts";
 
 let db: Db;
@@ -21,8 +22,10 @@ test("a reset brings the demo back to exactly how it started", async () => {
   expect(start.parcels).toHaveLength(20);
   await db.query("update parcels set customer = 'Rude word', status = 'returned'");
   await seedDemo(db); // a restart must not add a second set
-  expect((await state()).parcels).toHaveLength(20);
-  await resetDemo(db);
+  await refreshDemo(db); // and a fresh demo is left alone
+  expect((await state()).parcels[0]).toMatchObject({ customer: "Rude word" });
+  await db.query("update users set created_at = now() - interval '25 hours'");
+  await Promise.all([refreshDemo(db), refreshDemo(db), refreshDemo(db)]);
   expect(await state()).toEqual(start);
 });
 
@@ -55,6 +58,14 @@ test("a reset waits until visitors are gone, but never longer than a day", () =>
 
 test("a database with a real user is never emptied", async () => {
   await db.query("insert into users (name, email, role, password_hash) values ('Real', 'real@shop.example', 'driver', 'x')");
-  await expect(resetDemo(db)).rejects.toThrow(/real users/);
-  expect((await db.query("select 1 from parcels limit 1")).length).toBe(1);
+  await db.query("update users set created_at = now() - interval '25 hours'");
+  await db.query("update parcels set customer = 'Kept'");
+  await refreshDemo(db);
+  expect((await db.query("select 1 from parcels where customer = 'Kept' limit 1")).length).toBe(1);
+});
+
+test("the pages Vercel serves get the same security policy as the server's", async () => {
+  const config = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
+  const headers: { key: string; value: string }[] = config.headers[0].headers;
+  expect(headers.find((h) => h.key === "Content-Security-Policy")?.value).toBe(CSP);
 });

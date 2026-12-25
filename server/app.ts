@@ -16,10 +16,13 @@ export interface Options {
   secureCookies?: boolean;
   trustProxy?: boolean;
   logger?: boolean;
+  /** Called for each API request, health checks aside. */
+  onActivity?: () => void;
 }
 
 const COOKIE = "rondo_session";
 const MAX_CENTIMES = 100_000_00;
+const MAX_DEMO_PARCELS = 200;
 
 const id = { type: "integer", minimum: 1, maximum: 2147483647 };
 const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength, pattern: "\\S" });
@@ -69,10 +72,13 @@ export async function buildApp(db: Db, options: Options): Promise<FastifyInstanc
       // Tracking links are secrets, so other sites only ever learn the origin.
       "Referrer-Policy": "strict-origin-when-cross-origin",
     });
-    if (req.url.startsWith("/api/")) reply.header("Cache-Control", "no-store");
+    if (req.url.startsWith("/api/")) {
+      reply.header("Cache-Control", "no-store");
+      if (req.url !== "/api/health") options.onActivity?.();
+    }
     // With the SameSite cookie, this stops other sites from acting for a signed-in user.
     const { origin } = req.headers;
-    if (req.method !== "GET" && req.method !== "HEAD" && origin && URL.parse(origin)?.host !== req.headers.host)
+    if (req.method !== "GET" && req.method !== "HEAD" && origin && URL.parse(origin)?.host !== req.host)
       throw new HttpError(403, "Request from another site refused");
   });
 
@@ -159,6 +165,10 @@ export async function buildApp(db: Db, options: Options): Promise<FastifyInstanc
     },
     async (req, reply) => {
       const user = await requireUser(req, "dispatcher");
+      if (demo) {
+        const [row] = await db.query<{ n: number }>("select count(*)::int as n from parcels");
+        if (row!.n >= MAX_DEMO_PARCELS) throw new HttpError(409, "The demo is full. It starts over once a day.");
+      }
       return reply.code(201).send(await service.createParcel(db, user, req.body));
     },
   );

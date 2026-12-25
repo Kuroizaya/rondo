@@ -12,7 +12,9 @@ services:
       interval: 2s
       retries: 20
   app:
-    build: .
+    build:
+      context: .
+      target: app
     environment:
       DATABASE_URL: postgres://rondo:${DB_PASSWORD:-local-only}@db:5432/rondo
       DEMO: "1"

@@ -17,6 +17,8 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal):
     signal: signal ?? AbortSignal.timeout(15_000),
   });
   const data = await res.json().catch(() => null);
+  // The session ended on the server: App goes back to the sign-in page.
+  if (res.status === 401 && path !== "/login") window.dispatchEvent(new Event("signed-out"));
   if (!res.ok) throw new ApiError(res.status, data?.error ?? "The server did not answer correctly");
   return data as T;
 }

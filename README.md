@@ -7,7 +7,7 @@ a driver runs it from a phone, the customer follows a private link, and the cash
 
 **Backend:** TypeScript on Node 22, Fastify, PostgreSQL, plain SQL.
 **Frontend:** React, TypeScript, Vite, Leaflet with OpenStreetMap.
-**Tests:** 31, run on every push against both an embedded database and a PostgreSQL server.
+**Tests:** 36, run on every push against both an embedded database and a PostgreSQL server.
 
 The people, parcels and amounts in the demo are invented.
 
@@ -51,9 +51,17 @@ docker compose up --build    # http://localhost:8080
 | `DEMO` | on, off in production | Fills an empty database and shows the demo sign-in buttons |
 | `PORT`, `HOST` | `8095`, `127.0.0.1` | |
 | `DEPOT_LAT`, `DEPOT_LNG` | Tétouan | Where every round starts and ends |
-| `TRUST_PROXY` | off | Set to `1` behind a reverse proxy, so the sign-in limit sees real addresses |
+| `DEMO_RESET` | off | Set to `1` to start the demo over when visitors leave, and once a day |
+| `TRUST_PROXY` | off | Set to `1` behind a reverse proxy, so the app sees the real host and client address |
 
-For real use, leave `DEMO` off, serve it over HTTPS, and create the first accounts:
+### Hosting the demo
+
+`docker build .` makes a single container with the app and its own small PostgreSQL, sized for free hosts: CI runs it with 256 MB of
+memory and a quarter of a CPU. Its data starts over with the container.
+
+### Real use
+
+Build the `app` stage of the Dockerfile and give it a `DATABASE_URL`. Leave `DEMO` off, serve it over HTTPS, and create the first accounts:
 
 ```sh
 DATABASE_URL=... RONDO_PASSWORD=... npm run create-user -- dispatcher lina@example.com "Lina"

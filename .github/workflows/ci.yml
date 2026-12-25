@@ -47,3 +47,25 @@ jobs:
           curl -fsS localhost:8080/ | grep -q '<div id="root">'
       - if: failure()
         run: docker compose logs
+
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t rondo-demo .
+      - name: Start it as small as a free host does
+        run: |
+          docker run -d --name demo --memory 256m --memory-swap 256m --cpus 0.25 -p 8080:8080 rondo-demo
+          for i in $(seq 60); do curl -fsS localhost:8080/api/health && break; sleep 1; done
+          echo " after $i s"
+      - name: Sign in through a proxy, then send 300 requests
+        run: |
+          curl -fsS -c jar -H 'Origin: https://demo.example' -H 'X-Forwarded-Host: demo.example' -H 'Content-Type: application/json' \
+            -d '{"email":"dispatch@rondo.test","password":"rondo-demo"}' localhost:8080/api/login
+          COOKIE="rondo_session=$(awk '/rondo_session/ {print $7}' jar)"
+          seq 300 | xargs -P 10 -I{} curl -fsS -o /dev/null -H "Cookie: $COOKIE" localhost:8080/api/rounds/2
+          docker stats --no-stream --format 'memory {{.MemUsage}}'
+          test "$(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}} {{.State.Running}}' demo)" = "false 0 true"
+      - if: failure()
+        run: docker logs demo

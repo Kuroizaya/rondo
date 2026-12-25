@@ -9,7 +9,7 @@ import { DEPOT } from "../server/demo.ts";
 export const PASSWORD = "correct horse";
 
 /** In-process PostgreSQL by default. With TEST_DATABASE_URL, a throwaway schema on that server. */
-async function freshDb(): Promise<Db> {
+export async function freshDb(): Promise<Db> {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) {
     const db = connect();

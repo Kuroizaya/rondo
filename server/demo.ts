@@ -68,3 +68,20 @@ export async function seedDemo(db: Db): Promise<void> {
   await run(adil, parcels.slice(0, 4), ["ok", "ok", "No answer", "ok"]);
   await run(youssef, parcels.slice(4, 10), ["ok", "ok"]);
 }
+
+/** Empties the demo and fills it again. Refuses if the database holds anyone who is not a demo user. */
+export async function resetDemo(db: Db): Promise<void> {
+  await db.tx(async (q) => {
+    const real = await q.query("select 1 from users where email not like '%@rondo.test' limit 1");
+    if (real.length) throw new Error("This database has real users, so it will not be reset");
+    await q.query("truncate users, sessions, parcels, rounds, stops, parcel_events restart identity");
+  });
+  await seedDemo(db);
+}
+
+const HOUR = 3_600_000;
+
+/** A public demo starts over once visitors have left it alone for a while, and once a day whatever happens. */
+export function demoIsStale(ageMs: number, idleMs: number): boolean {
+  return ageMs > 24 * HOUR || (ageMs > HOUR && idleMs > HOUR / 3);
+}

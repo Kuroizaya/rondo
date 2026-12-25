@@ -36,6 +36,12 @@ function Staff() {
     );
   }, [turn]);
 
+  useEffect(() => {
+    const signedOut = () => setSession((s) => s && { ...s, user: null });
+    window.addEventListener("signed-out", signedOut);
+    return () => window.removeEventListener("signed-out", signedOut);
+  }, []);
+
   if (error)
     return (
       <main className="blank">

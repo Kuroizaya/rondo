@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { attemptLimiter } from "../server/auth.ts";
+import { buildApp } from "../server/app.ts";
 import { splitSql } from "../server/db.ts";
+import { DEPOT } from "../server/demo.ts";
 import { World } from "./helpers.ts";
 
 let w: World;
@@ -105,6 +107,14 @@ test("requests from another site are refused", async () => {
   expect((await send("https://evil.test")).statusCode).toBe(403);
   expect((await send("null")).statusCode).toBe(403);
   expect((await send("https://rondo.test")).statusCode).toBe(200);
+});
+
+test("behind a proxy, the public address is the one that counts", async () => {
+  const headers = { origin: "https://rondo.test", host: "10.0.0.7:8080", "x-forwarded-host": "rondo.test" };
+  const app = await buildApp(w.db, { depot: DEPOT, trustProxy: true });
+  expect((await app.inject({ method: "POST", url: "/api/logout", headers })).statusCode).toBe(200);
+  expect((await w.app.inject({ method: "POST", url: "/api/logout", headers })).statusCode).toBe(403);
+  await app.close();
 });
 
 test("bad input is refused before it reaches the database", async () => {
